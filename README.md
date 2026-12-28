@@ -12,6 +12,7 @@ Aplicativo pessoal de controle financeiro em um único arquivo HTML. O sistema f
 - Conversor de moedas integrado.
 - Tema claro e escuro.
 - Busca global nos registros.
+- Tela de lançamentos com visualização padrão de todos os registros, incluindo lançamentos futuros, e edição de receitas, despesas e transferências.
 - Diagnóstico de integridade e testes automáticos do motor financeiro.
 - Interface responsiva para computador, tablet e celular.
 

@@ -638,6 +638,8 @@ function debtSummary(st){
    4. PERÍODOS
    ============================================================================ */
 let periodKey='month',customFrom='',customTo='';
+// As telas de lançamentos mostram todos os registros por padrão, incluindo datas futuras.
+let entriesScope='all';
 function periodRange(key){
   const now=new Date();const y=now.getFullYear(),m=now.getMonth();
   const first=startOfMonth(now),last=endOfMonth(now);
@@ -653,6 +655,7 @@ function periodRange(key){
   }
 }
 function getPeriod(){return periodRange(periodKey)}
+function getEntriesPeriod(){return entriesScope==='all'?{from:'0000-01-01',to:'9999-12-31'}:getPeriod()}
 function inRange(dateISO,from,to){const d=String(dateISO||'');return d>=from&&d<=to}
 function periodStats(st,from,to){
   let incReceived=0,incPending=0,expPaid=0,expPending=0;
@@ -2109,7 +2112,7 @@ function statusChipIncome(s){
   const m=map[s]||['neutral',s];return '<span class="chip '+m[0]+'">'+m[1]+'</span>';
 }
 function renderIncomes(){
-  const p=getPeriod();
+  const p=getEntriesPeriod();
   const list=S.incomes.filter(x=>inRange(x.date,p.from,p.to))
     .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   const totalEUR=list.filter(x=>x.status==='received')
@@ -2120,6 +2123,7 @@ function renderIncomes(){
   let html='<div class="toolbar">'+
     '<button class="btn primary" data-action="new-income">＋ Nova receita</button>'+
     '<button class="btn" data-action="new-recurrence-income">↻ Nova recorrência</button>'+
+    '<button class="btn sm" data-action="toggle-entry-scope">'+(entriesScope==='all'?'Filtrar pelo período':'Mostrar todos os lançamentos')+'</button>'+
     '<div class="spacer"></div>'+
     '<div class="row">'+
       '<span class="chip ok">Recebido: '+money(totalEUR,'EUR')+'</span>'+
@@ -2233,7 +2237,7 @@ function statusChipExpense(s){
   const m=map[s]||['neutral',s];return '<span class="chip '+m[0]+'">'+m[1]+'</span>';
 }
 function renderExpenses(){
-  const p=getPeriod();
+  const p=getEntriesPeriod();
   const list=S.expenses.filter(x=>inRange(x.date,p.from,p.to))
     .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   const paidEUR=list.filter(x=>x.status==='paid')
@@ -2245,6 +2249,7 @@ function renderExpenses(){
   let html='<div class="toolbar">'+
     '<button class="btn primary" data-action="new-expense">＋ Nova despesa</button>'+
     '<button class="btn" data-action="new-recurrence-expense">↻ Nova recorrência</button>'+
+    '<button class="btn sm" data-action="toggle-entry-scope">'+(entriesScope==='all'?'Filtrar pelo período':'Mostrar todos os lançamentos')+'</button>'+
     '<div class="spacer"></div>'+
     '<div class="row">'+
       '<span class="chip bad">Pago: '+money(paidEUR,'EUR')+'</span>'+
@@ -3376,7 +3381,7 @@ function collectReportRows(){
       if(f.account!=='all'&&i.accountId!==f.account)continue;
       if(f.status!=='all'&&i.status!==f.status)continue;
       const r=rateOf(S,i);
-      rows.push({date:i.date,type:'Receita',description:i.description||'',
+      rows.push({id:i.id,date:i.date,type:'Receita',description:i.description||'',
         category:i.category||'',subcategory:i.subcategory||'',country:'',
         account:(accountById(S,i.accountId)||{}).name||'',
         currency:i.currency,amount:i.amount,
@@ -3393,7 +3398,7 @@ function collectReportRows(){
       if(f.country!=='all'&&(e.country||'')!==f.country)continue;
       if(f.status!=='all'&&e.status!==f.status)continue;
       const r=rateOf(S,e);
-      rows.push({date:e.date,type:'Despesa',description:e.description||'',
+      rows.push({id:e.id,date:e.date,type:'Despesa',description:e.description||'',
         category:e.category||'',subcategory:e.subcategory||'',country:e.country||'',
         account:(accountById(S,e.accountId)||{}).name||'',
         currency:e.currency,amount:e.amount,
@@ -3410,7 +3415,7 @@ function collectReportRows(){
       const r=rateOf(S,t);
       const from=accountById(S,t.fromAccountId);
       const to=accountById(S,t.toAccountId);
-      rows.push({date:t.date,type:'Transferência',
+      rows.push({id:t.id,date:t.date,type:'Transferência',
         description:(from?from.name:'—')+' → '+(to?to.name:'—'),
         category:'Transferência',subcategory:'',country:'',
         account:(from?from.name:''),currency:t.currencySent,amount:t.amountSent,
@@ -3482,7 +3487,7 @@ function renderReports(){
   html+='<div class="table-wrap"><div class="table-scroll"><table>'+
     '<thead><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th>Categoria</th>'+
     '<th>Conta</th><th class="num">Valor</th><th class="num">EUR</th><th class="num">BRL</th><th class="num">USD</th>'+
-    '<th class="num">Câmbio</th><th>Status</th></tr></thead><tbody>';
+    '<th class="num">Câmbio</th><th>Status</th><th></th></tr></thead><tbody>';
   rows.slice(0,500).forEach(r=>{
     const cls=r.type==='Receita'?'pos':r.type==='Despesa'?'neg':'';
     html+='<tr>'+
@@ -3496,7 +3501,8 @@ function renderReports(){
       '<td class="num">'+money(r.brl,'BRL')+'</td>'+
       '<td class="num">'+money(r.usd,'USD')+'</td>'+
       '<td class="num tiny">'+Number(r.rate).toFixed(4).replace('.',',')+'</td>'+
-      '<td>'+esc(r.status)+'</td></tr>';
+      '<td>'+esc(r.status)+'</td>'+
+      '<td class="num">'+(r.type==='Receita'?'<button class="btn icon sm" data-action="edit-income" data-id="'+esc(r.id)+'" title="Editar receita">✎</button>':r.type==='Despesa'?'<button class="btn icon sm" data-action="edit-expense" data-id="'+esc(r.id)+'" title="Editar despesa">✎</button>':'<button class="btn icon sm" data-action="edit-transfer" data-id="'+esc(r.id)+'" title="Editar transferência">✎</button>')+'</td></tr>';
   });
   html+='</tbody></table></div></div>';
   if(rows.length>500)html+='<div class="tiny mt10">Exibindo 500 mais recentes. CSV inclui todos.</div>';
@@ -3981,6 +3987,11 @@ function onViewClick(e){
     case 'new-recurrence-expense':openRecurrenceModal('expense');break;
 
     /* Despesas */
+    case 'toggle-entry-scope':
+      entriesScope=entriesScope==='all'?'period':'all';
+      renderCurrentView();
+      toast(entriesScope==='all'?'Exibindo todos os lançamentos, inclusive futuros.':'Filtrando pelo período selecionado.');
+      break;
     case 'new-expense':openExpenseModal(null);break;
     case 'edit-expense':{const x=S.expenses.find(i=>i.id===id);if(x)openExpenseModal(x);break}
     case 'del-expense':{if(!confirm('Excluir esta despesa?'))break;
