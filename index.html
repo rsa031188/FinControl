@@ -640,6 +640,8 @@ function debtSummary(st){
 let periodKey='month',customFrom='',customTo='';
 // As telas de lançamentos mostram todos os registros por padrão, incluindo datas futuras.
 let entriesScope='all';
+let entryQuery='',entryStatusFilter='all',entryCurrencyFilter='all',entrySort='desc',entrySearchTimer=null;
+let lastDeleted=null;
 function periodRange(key){
   const now=new Date();const y=now.getFullYear(),m=now.getMonth();
   const first=startOfMonth(now),last=endOfMonth(now);
@@ -2111,10 +2113,24 @@ function statusChipIncome(s){
   const map={predicted:['warn','Prevista'],received:['ok','Recebida'],late:['bad','Atrasada'],cancelled:['neutral','Cancelada']};
   const m=map[s]||['neutral',s];return '<span class="chip '+m[0]+'">'+m[1]+'</span>';
 }
+function entryList(kind){
+  const p=getEntriesPeriod(),source=kind==='income'?S.incomes:S.expenses,q=String(entryQuery||'').toLowerCase().trim();
+  return source.filter(x=>inRange(x.date,p.from,p.to)&&
+    (entryStatusFilter==='all'||x.status===entryStatusFilter)&&
+    (entryCurrencyFilter==='all'||x.currency===entryCurrencyFilter)&&
+    (!q||[x.description,x.category,x.subcategory,x.notes,(x.tags||[]).join(' ')].some(v=>String(v||'').toLowerCase().includes(q))))
+    .sort((a,b)=>{const d=(a.date||'').localeCompare(b.date||'');return entrySort==='asc'?d:-d});
+}
+function entryTools(kind){
+  const statuses=kind==='income'?INCOME_STATUS:EXPENSE_STATUS;
+  return '<div class="row entry-tools" style="width:100%;margin-top:4px">'+
+    '<input class="input" style="flex:1;min-width:190px" data-entry-filter="query" value="'+esc(entryQuery)+'" placeholder="Buscar neste tipo de lançamento...">'+
+    '<select class="input" data-entry-filter="status"><option value="all">Todos os status</option>'+statuses.map(o=>'<option value="'+o.value+'"'+(entryStatusFilter===o.value?' selected':'')+'>'+o.label+'</option>').join('')+'</select>'+
+    '<select class="input" data-entry-filter="currency"><option value="all">Todas as moedas</option>'+CURRENCIES.map(o=>'<option value="'+o.value+'"'+(entryCurrencyFilter===o.value?' selected':'')+'>'+o.value+'</option>').join('')+'</select>'+
+    '<button class="btn sm" data-action="toggle-entry-sort">'+(entrySort==='desc'?'Mais recentes':'Mais antigos')+'</button>'+    '<button class="btn sm" data-action="export-current-entries" data-kind="'+kind+'">CSV</button>'+    (lastDeleted&&lastDeleted.kind===kind?'<button class="btn sm" data-action="undo-delete">Desfazer exclusão</button>':'')+'</div>';
+}
 function renderIncomes(){
-  const p=getEntriesPeriod();
-  const list=S.incomes.filter(x=>inRange(x.date,p.from,p.to))
-    .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const list=entryList('income');
   const totalEUR=list.filter(x=>x.status==='received')
     .reduce((s,x)=>s+conv(x.amount,x.currency,'EUR',rateOf(S,x)),0);
   const totalPending=list.filter(x=>x.status==='predicted'||x.status==='late')
@@ -2128,7 +2144,7 @@ function renderIncomes(){
     '<div class="row">'+
       '<span class="chip ok">Recebido: '+money(totalEUR,'EUR')+'</span>'+
       '<span class="chip warn">Pendente: '+money(totalPending,'EUR')+'</span>'+
-    '</div></div>';
+    '</div></div>'+entryTools('income');
 
   if(!list.length){
     html+='<div class="table-wrap"><div class="empty"><span class="big">💰</span>'+
@@ -2159,6 +2175,8 @@ function renderIncomes(){
       '<td>'+statusChipIncome(x.status)+'</td>'+
       '<td class="num">'+
         '<button class="btn icon sm" data-action="edit-income" data-id="'+x.id+'" title="Editar">✎</button> '+
+        (x.status!=='received'?'<button class="btn icon sm" data-action="quick-receive" data-id="'+x.id+'" title="Marcar recebida">✓</button>':'')+
+        '<button class="btn icon sm" data-action="duplicate-income" data-id="'+x.id+'" title="Duplicar">⧉</button> '+
         '<button class="btn icon sm" data-action="del-income" data-id="'+x.id+'" title="Excluir">🗑</button>'+
       '</td></tr>';
   });
@@ -2237,9 +2255,7 @@ function statusChipExpense(s){
   const m=map[s]||['neutral',s];return '<span class="chip '+m[0]+'">'+m[1]+'</span>';
 }
 function renderExpenses(){
-  const p=getEntriesPeriod();
-  const list=S.expenses.filter(x=>inRange(x.date,p.from,p.to))
-    .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const list=entryList('expense');
   const paidEUR=list.filter(x=>x.status==='paid')
     .reduce((s,x)=>s+conv(x.amount,x.currency,'EUR',rateOf(S,x)),0);
   const pendEUR=list.filter(x=>x.status==='predicted'||x.status==='late')
@@ -2255,7 +2271,7 @@ function renderExpenses(){
       '<span class="chip bad">Pago: '+money(paidEUR,'EUR')+'</span>'+
       '<span class="chip warn">Pendente: '+money(pendEUR,'EUR')+'</span>'+
       (overdue?'<span class="chip bad">'+overdue+' vencida(s)</span>':'')+
-    '</div></div>';
+    '</div></div>'+entryTools('expense');
 
   if(!list.length){
     html+='<div class="table-wrap"><div class="empty"><span class="big">💸</span>'+
@@ -2290,6 +2306,8 @@ function renderExpenses(){
       '<td>'+statusChipExpense(e.status)+'</td>'+
       '<td class="num">'+
         '<button class="btn icon sm" data-action="edit-expense" data-id="'+e.id+'" title="Editar">✎</button> '+
+        (e.status!=='paid'?'<button class="btn icon sm" data-action="quick-pay" data-id="'+e.id+'" title="Marcar paga">✓</button>':'')+
+        '<button class="btn icon sm" data-action="duplicate-expense" data-id="'+e.id+'" title="Duplicar">⧉</button> '+
         '<button class="btn icon sm" data-action="del-expense" data-id="'+e.id+'" title="Excluir">🗑</button>'+
       '</td></tr>';
   });
@@ -2344,6 +2362,19 @@ function openExpenseModal(exp){
       save();renderCurrentView();
     }
   });
+}
+
+
+function duplicateEntry(kind,id){
+  const list=kind==='income'?S.incomes:S.expenses,source=list.find(x=>x.id===id);if(!source)return;
+  const copy=JSON.parse(JSON.stringify(source));copy.id=uid(kind==='income'?'inc':'exp');copy.date=isoToday();copy.createdAt=new Date().toISOString();copy.effectiveDate=null;copy.status='predicted';
+  if(copy.installmentGroup){delete copy.installmentGroup;delete copy.installmentNumber;delete copy.installmentTotal}
+  list.push(copy);save();renderCurrentView();toast((kind==='income'?'Receita':'Despesa')+' duplicada como prevista.');
+}
+function exportCurrentEntries(kind){
+  const rows=entryList(kind);if(!rows.length){toast('Nenhum lançamento encontrado.','warn');return}
+  const out=[['Data','Descrição','Categoria','Moeda','Valor','Status','Tags']];rows.forEach(x=>out.push([x.date,x.description||'',x.category||'',x.currency,(Number(x.amount||0)/100).toFixed(2).replace('.',','),x.status,(x.tags||[]).join(', ')]));
+  download((kind==='income'?'receitas':'despesas')+'-'+isoToday()+'.csv',toCSV(out),'text/csv;charset=utf-8');toast('CSV exportado.');
 }
 
 /* ============================================================================
@@ -3964,6 +3995,7 @@ function wireViewEvents(){
     root.dataset.wired='1';
     root.addEventListener('click',onViewClick);
     root.addEventListener('change',onViewChange);
+    root.addEventListener('input',onViewInput);
     root.addEventListener('submit',onViewSubmit);
   }
 }
@@ -3980,7 +4012,7 @@ function onViewClick(e){
     case 'new-income':openIncomeModal(null);break;
     case 'edit-income':{const x=S.incomes.find(i=>i.id===id);if(x)openIncomeModal(x);break}
     case 'del-income':{if(!confirm('Excluir esta receita?'))break;
-      S.incomes=S.incomes.filter(i=>i.id!==id);save();renderCurrentView();toast('Receita excluída.');break}
+      const idx=S.incomes.findIndex(i=>i.id===id);if(idx<0)break;lastDeleted={kind:'income',item:JSON.parse(JSON.stringify(S.incomes[idx])),index:idx};S.incomes.splice(idx,1);save();renderCurrentView();toast('Receita excluída.');break}
 
     /* Recorrências */
     case 'new-recurrence-income':openRecurrenceModal('income');break;
@@ -3992,10 +4024,17 @@ function onViewClick(e){
       renderCurrentView();
       toast(entriesScope==='all'?'Exibindo todos os lançamentos, inclusive futuros.':'Filtrando pelo período selecionado.');
       break;
+    case 'toggle-entry-sort':entrySort=entrySort==='desc'?'asc':'desc';renderCurrentView();break;
+    case 'export-current-entries':exportCurrentEntries(btn.dataset.kind);break;
+    case 'undo-delete':{if(!lastDeleted)break;const arr=lastDeleted.kind==='income'?S.incomes:S.expenses;arr.splice(Math.min(lastDeleted.index,arr.length),0,lastDeleted.item);lastDeleted=null;save();renderCurrentView();toast('Lançamento restaurado.');break}
+    case 'duplicate-income':duplicateEntry('income',id);break;
+    case 'duplicate-expense':duplicateEntry('expense',id);break;
+    case 'quick-receive':{const x=S.incomes.find(i=>i.id===id);if(x){x.status='received';x.effectiveDate=x.effectiveDate||isoToday();save();renderCurrentView();toast('Receita marcada como recebida.')}break}
+    case 'quick-pay':{const x=S.expenses.find(i=>i.id===id);if(x){x.status='paid';x.effectiveDate=x.effectiveDate||isoToday();save();renderCurrentView();toast('Despesa marcada como paga.')}break}
     case 'new-expense':openExpenseModal(null);break;
     case 'edit-expense':{const x=S.expenses.find(i=>i.id===id);if(x)openExpenseModal(x);break}
     case 'del-expense':{if(!confirm('Excluir esta despesa?'))break;
-      S.expenses=S.expenses.filter(i=>i.id!==id);save();renderCurrentView();toast('Despesa excluída.');break}
+      const idx=S.expenses.findIndex(i=>i.id===id);if(idx<0)break;lastDeleted={kind:'expense',item:JSON.parse(JSON.stringify(S.expenses[idx])),index:idx};S.expenses.splice(idx,1);save();renderCurrentView();toast('Despesa excluída.');break}
 
     /* Contas */
     case 'new-account':openAccountModal(null);break;
@@ -4095,6 +4134,7 @@ function onViewClick(e){
 
 function onViewChange(e){
   const el=e.target;
+  if(el.dataset&&el.dataset.entryFilter){const k=el.dataset.entryFilter;if(k==='status')entryStatusFilter=el.value;else if(k==='currency')entryCurrencyFilter=el.value;renderCurrentView();return;}
   if(el.dataset&&el.dataset.rfilter){reportFilter[el.dataset.rfilter]=el.value;renderCurrentView();return}
   if(el.dataset&&el.dataset.dash){
     S.settings.dashboardCards[el.dataset.dash]=el.checked;save();
@@ -4103,6 +4143,8 @@ function onViewChange(e){
   }
   if(el.id==='conv-from'||el.id==='conv-to'){updateConverter();return}
 }
+
+function onViewInput(e){const el=e.target;if(el.dataset&&el.dataset.entryFilter==='query'){entryQuery=el.value;clearTimeout(entrySearchTimer);entrySearchTimer=setTimeout(()=>{renderCurrentView();const next=document.querySelector('[data-entry-filter=\"query\"]');if(next){next.focus();next.setSelectionRange(entryQuery.length,entryQuery.length)}},140);}}
 
 function onViewSubmit(e){
   if(e.target&&e.target.id==='proj-form'){
@@ -4309,6 +4351,8 @@ function boot(){
   document.addEventListener('click',e=>{
     if(!e.target.closest('#global-search-wrap'))sr.classList.remove('show');
   });
+
+  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const input=document.getElementById('global-search');if(input){input.focus();input.select();}}});
 
   // Conversor
   document.addEventListener('input',e=>{

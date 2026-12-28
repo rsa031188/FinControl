@@ -13,6 +13,12 @@ Aplicativo pessoal de controle financeiro em um único arquivo HTML. O sistema f
 - Tema claro e escuro.
 - Busca global nos registros.
 - Tela de lançamentos com visualização padrão de todos os registros, incluindo lançamentos futuros, e edição de receitas, despesas e transferências.
+- Busca textual nos lançamentos por descrição, categoria, observações e tags.
+- Filtros por status e moeda, ordenação por data e exportação CSV da lista filtrada.
+- Ações rápidas para marcar receita como recebida ou despesa como paga.
+- Duplicação segura de receitas e despesas como lançamentos previstos.
+- Desfazer exclusão do último lançamento removido.
+- Atalho `Ctrl+K`/`Cmd+K` para acessar a busca global.
 - Diagnóstico de integridade e testes automáticos do motor financeiro.
 - Interface responsiva para computador, tablet e celular.
 
